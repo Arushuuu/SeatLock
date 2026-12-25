@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SeatLock — Real-Time Event &amp; Seat Booking</title>
+  <meta name="description" content="SeatLock delivers zero-surprise live seat maps, atomic group holds, Redis TTL countdowns, idempotent UPI/card checkout, and graceful late-payment rescue." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='2' y='2' width='24' height='24' rx='7' fill='%2314162A'/%3E%3Cpath d='M9.5 13V10.5C9.5 8.01 11.51 6 14 6C16.49 6 18.5 8.01 18.5 10.5V13' fill='none' stroke='%23AEE2FF' stroke-width='2.2' stroke-linecap='round'/%3E%3Crect x='7.5' y='12.5' width='13' height='9.5' rx='3' fill='%239FA1FF'/%3E%3Ccircle cx='14' cy='17.2' r='1.6' fill='%23D9F9DF'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@200..800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Sticky Top Navigation -->
+  <header class="topbar" id="topbar">
+    <div class="container topbar-inner">
+      <a href="#" class="brand" id="brand-home" aria-label="SeatLock Home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+            <rect x="2" y="2" width="24" height="24" rx="7" fill="#14162A" />
+            <path d="M9.5 13V10.5C9.5 8.01 11.51 6 14 6C16.49 6 18.5 8.01 18.5 10.5V13" stroke="#AEE2FF" stroke-width="2.2" stroke-linecap="round"/>
+            <rect x="7.5" y="12.5" width="13" height="9.5" rx="3" fill="#9FA1FF"/>
+            <circle cx="14" cy="17.2" r="1.6" fill="#D9F9DF"/>
+          </svg>
+        </span>
+        <span class="brand-name">SeatLock</span>
+      </a>
+
+      <div class="topbar-center">
+        <div class="search-shell">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5" stroke-linecap="round"/>
+          </svg>
+          <input type="search" id="search-input" placeholder="Search concerts, movies, comedy, sports…" aria-label="Search shows" />
+        </div>
+        <select id="city-filter" class="city-select" aria-label="Filter by city">
+          <option value="ALL">All Cities</option>
+          <option value="Bengaluru">Bengaluru</option>
+          <option value="Mumbai">Mumbai</option>
+          <option value="Hyderabad">Hyderabad</option>
+          <option value="Delhi NCR">Delhi NCR</option>
+        </select>
+      </div>
+
+      <div class="topbar-actions">
+        <span class="live-chip" id="system-live-chip" title="Server-Sent Events &amp; Lock Engine Status">
+          <span class="live-dot"></span>
+          <span id="system-live-label">LIVE</span>
+        </span>
+        <button type="button" class="nav-btn" id="btn-toggle-telemetry">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-7 4 14 3-7h4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Telemetry
+        </button>
+        <button type="button" class="nav-btn nav-btn-chaos" id="btn-toggle-chaos">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Chaos Lab
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero + Featured Show -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <h1>Tickets that stay locked when you click them.</h1>
+          <p class="hero-subtitle">
+            Browse live concerts, IMAX premieres, stand-up nights, T20 finales, and stage dramas — powered by real-time SSE seat maps, atomic group holds, Redis TTL timers, and late-payment rescue.
+          </p>
+          <div class="hero-cta-row">
+            <button type="button" class="btn btn-primary" id="hero-browse-btn">Explore Live Shows</button>
+            <button type="button" class="btn btn-secondary" id="hero-demo-race-btn">Try Race Simulator</button>
+          </div>
+          <div class="hero-stats" id="hero-stats">
+            <div class="stat-item">
+              <strong id="stat-shows">—</strong>
+              <span>Live Shows</span>
+            </div>
+            <div class="stat-item">
+              <strong id="stat-seats">—</strong>
+              <span>Seats Open</span>
+            </div>
+            <div class="stat-item">
+              <strong id="stat-engine">PG 18</strong>
+              <span>Source of Truth</span>
+            </div>
+          </div>
+        </div>
+
+        <article class="spotlight-card" id="spotlight-card">
+          <div class="spotlight-media">
+            <img src="/images/concert.jpg" alt="Featured live arena concert" id="spotlight-img" />
+            <span class="spotlight-badge" id="spotlight-badge">FEATURED</span>
+          </div>
+          <div class="spotlight-body">
+            <div class="spotlight-meta" id="spotlight-meta">CONCERTS · BENGALURU</div>
+            <h2 id="spotlight-title">Loading featured show…</h2>
+            <p id="spotlight-venue">—</p>
+            <div class="spotlight-footer">
+              <span class="price-tag" id="spotlight-price">₹—</span>
+              <button type="button" class="btn btn-primary btn-sm" id="spotlight-open-btn">Select Seats</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Category Filters & Available Shows -->
+    <section class="catalog-section" id="catalog-section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <h2>Available Shows</h2>
+            <p class="section-sub">Filter by experience and jump directly into the live seat map.</p>
+          </div>
+          <span class="result-count" id="catalog-count">0 shows</span>
+        </div>
+
+        <div class="category-bar" role="tablist" aria-label="Show categories" id="category-bar">
+          <button type="button" class="cat-pill active" data-category="ALL" role="tab" aria-selected="true">All Shows</button>
+          <button type="button" class="cat-pill" data-category="CONCERTS" role="tab" aria-selected="false">Concerts</button>
+          <button type="button" class="cat-pill" data-category="MOVIES" role="tab" aria-selected="false">Movies</button>
+          <button type="button" class="cat-pill" data-category="COMEDY" role="tab" aria-selected="false">Comedy Shows</button>
+          <button type="button" class="cat-pill" data-category="SPORTS" role="tab" aria-selected="false">Sports Tickets</button>
+          <button type="button" class="cat-pill" data-category="THEATRE" role="tab" aria-selected="false">Theatrical Shows</button>
+          <button type="button" class="cat-pill" data-category="FESTIVALS" role="tab" aria-selected="false">Festivals</button>
+        </div>
+
+        <div class="shows-grid" id="shows-grid" aria-live="polite">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Differentiator Overview Band -->
+    <section class="pillars-section">
+      <div class="container">
+        <div class="pillars-grid">
+          <div class="pillar-card pillar-sky">
+            <span class="pillar-num">01</span>
+            <h3>Zero-Surprise Live Seat Map</h3>
+            <p>Every hold, expiry, and booking diff is broadcast over Server-Sent Events straight after the database commit.</p>
+          </div>
+          <div class="pillar-card pillar-mint">
+            <span class="pillar-num">02</span>
+            <h3>Smart Gap Guard &amp; Group Hold</h3>
+            <p>Prevents stranded single seats and locks contiguous row segments inside one atomic transaction.</p>
+          </div>
+          <div class="pillar-card pillar-lavender">
+            <span class="pillar-num">03</span>
+            <h3>Late-Payment Rescue</h3>
+            <p>If a UPI or card webhook lands after hold expiry, our state machine queues rescue for one-click seat switch or instant refund.</p>
+          </div>
+          <div class="pillar-card pillar-periwinkle">
+            <span class="pillar-num">04</span>
+            <h3>Built-In Chaos &amp; Telemetry</h3>
+            <p>Fire real concurrent race requests, force-expire holds, inspect idempotency replays, and watch audit events live.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Booking Studio Modal -->
+  <div class="modal-backdrop hidden" id="booking-modal" role="dialog" aria-modal="true" aria-labelledby="modal-event-title">
+    <div class="modal-shell">
+      <div class="modal-header">
+        <div>
+          <span class="modal-eyebrow" id="modal-event-meta">CONCERT · VENUE</span>
+          <h2 id="modal-event-title">Select Your Seats</h2>
+        </div>
+        <div class="modal-header-right">
+          <span class="sse-pill" id="modal-sse-status">
+            <span class="live-dot"></span> SSE Connecting
+          </span>
+          <button type="button" class="icon-close" id="btn-close-modal" aria-label="Close booking studio">&times;</button>
+        </div>
+      </div>
+
+      <!-- Optional Virtual Waiting Room Gate -->
+      <div class="queue-gate hidden" id="queue-gate">
+        <div class="queue-card">
+          <span class="queue-tag">TRANSPARENT WAITING ROOM</span>
+          <h3>High-Demand Entry Queue</h3>
+          <p>To prevent checkout stampedes, SeatLock admits guests in order backed by a short-lived admission token.</p>
+          <div class="queue-metrics">
+            <div>
+              <strong id="queue-pos">#3</strong>
+              <span>Position</span>
+            </div>
+            <div>
+              <strong id="queue-wait">6s</strong>
+              <span>Est. Wait</span>
+            </div>
+            <div>
+              <strong id="queue-token-display">—</strong>
+              <span>Token</span>
+            </div>
+          </div>
+          <div class="queue-progress-track">
+            <div class="queue-progress-fill" id="queue-progress-fill"></div>
+          </div>
+          <div class="queue-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-skip-queue">Skip Queue (Demo Fast-Track)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Booking Workspace -->
+      <div class="studio-grid" id="studio-grid">
+        <!-- Left: Live Seat Map -->
+        <div class="seatmap-pane">
+          <div class="studio-controls">
+            <div class="group-hold-bar">
+              <span class="ctrl-label">Group Hold</span>
+              <button type="button" class="mini-btn" data-group-count="2">2 Together</button>
+              <button type="button" class="mini-btn" data-group-count="3">3 Together</button>
+              <button type="button" class="mini-btn" data-group-count="4">4 Together</button>
+            </div>
+            <div class="toggle-group">
+              <label class="switch-label" title="Prevents leaving a single stranded seat between bookings">
+                <input type="checkbox" id="toggle-gap-guard" checked />
+                <span>Gap Guard</span>
+              </label>
+              <select id="lock-mode-select" class="lock-select" aria-label="Database lock mode">
+                <option value="PESSIMISTIC">FOR UPDATE (Pessimistic)</option>
+                <option value="OPTIMISTIC">@Version (Optimistic)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="stage-curve">
+            <span>STAGE / SCREEN</span>
+          </div>
+
+          <div class="seatmap-legend">
+            <span><i class="lg-dot lg-available"></i> Available</span>
+            <span><i class="lg-dot lg-selected"></i> Selected</span>
+            <span><i class="lg-dot lg-held"></i> Held (Live)</span>
+            <span><i class="lg-dot lg-booked"></i> Booked</span>
+          </div>
+
+          <div class="seat-rows" id="seat-rows">
+            <!-- Rendered rows -->
+          </div>
+
+          <div class="inline-alert hidden" id="seatmap-alert" role="alert"></div>
+        </div>
+
+        <!-- Right: Hold / Checkout / Rescue Panel -->
+        <aside class="checkout-pane">
+          <!-- Step 1: Selection Summary -->
+          <div class="checkout-block" id="panel-selection">
+            <h3>Your Selection</h3>
+            <div class="selected-chips" id="selected-chips">
+              <span class="empty-hint">Click available seats or use Group Hold.</span>
+            </div>
+            <div class="summary-line">
+              <span>Estimated Total</span>
+              <strong id="selection-total">₹0</strong>
+            </div>
+            <button type="button" class="btn btn-primary btn-block" id="btn-hold-seats" disabled>
+              Hold Selected Seats
+            </button>
+            <p class="fine-print">Locks seats atomically for 10 min (Redis TTL 9m30s + PostgreSQL source of truth).</p>
+          </div>
+
+          <!-- Step 2: Active Hold & Checkout -->
+          <div class="checkout-block hidden" id="panel-active-hold">
+            <div class="hold-timer-card" id="hold-timer-card">
+              <div>
+                <span class="timer-label">HOLD EXPIRES IN</span>
+                <strong class="timer-clock" id="hold-timer-clock">10:00</strong>
+              </div>
+              <span class="storage-pill" id="hold-storage-pill">PG+REDIS</span>
+            </div>
+
+            <div class="booking-kv">
+              <span>Booking ID</span>
+              <strong id="active-booking-id">#—</strong>
+            </div>
+            <div class="booking-kv">
+              <span>Seats Locked</span>
+              <strong id="active-seat-codes">—</strong>
+            </div>
+            <div class="booking-kv">
+              <span>Status</span>
+              <span class="status-badge" id="active-booking-status">PENDING_PAYMENT</span>
+            </div>
+            <div class="booking-kv">
+              <span>Idempotency-Key</span>
+              <code class="mono-code" id="active-idem-key">—</code>
+            </div>
+
+            <div class="checkout-actions">
+              <button type="button" class="btn btn-primary btn-block" id="btn-checkout">
+                Pay via UPI / Card
+              </button>
+              <button type="button" class="btn btn-secondary btn-block hidden" id="btn-replay-checkout">
+                Replay Same Idempotency-Key
+              </button>
+            </div>
+
+            <div class="webhook-sim-box hidden" id="webhook-sim-box">
+              <span class="sim-label">Gateway Callback Simulator</span>
+              <div class="sim-btn-row">
+                <button type="button" class="btn btn-mint btn-sm" id="btn-sim-pay-ok">Payment Succeeded</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-sim-pay-fail">Payment Failed</button>
+              </div>
+            </div>
+
+            <button type="button" class="btn-link-danger" id="btn-cancel-booking">Release Hold &amp; Cancel</button>
+          </div>
+
+          <!-- Step 3: Graceful Late-Payment Rescue -->
+          <div class="rescue-card hidden" id="panel-rescue">
+            <span class="rescue-tag">NEEDS_RECONCILIATION</span>
+            <h3>Payment Received Late</h3>
+            <p id="rescue-message">
+              Your payment landed after the hold timer hit 00:00 and the original seat was released.
+            </p>
+            <div class="rescue-actions">
+              <button type="button" class="btn btn-primary btn-block" id="btn-rescue-switch">
+                Auto-Switch to Nearest Seat
+              </button>
+              <button type="button" class="btn btn-secondary btn-block" id="btn-rescue-refund">
+                Instant Refund
+              </button>
+            </div>
+          </div>
+
+          <!-- Step 4: Confirmed Ticket Card -->
+          <div class="ticket-confirmed hidden" id="panel-confirmed">
+            <span class="confirmed-tag">CONFIRMED</span>
+            <h3>You're locked in!</h3>
+            <div class="ticket-detail">
+              <span id="ticket-event-name">—</span>
+              <strong id="ticket-seats">—</strong>
+              <code class="mono-code" id="ticket-booking-ref">#—</code>
+            </div>
+            <button type="button" class="btn btn-secondary btn-block" id="btn-book-more">Book Another Seat</button>
+          </div>
+
+          <div class="action-feedback hidden" id="checkout-feedback"></div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chaos / Debug Lab Slide-Over Drawer -->
+  <aside class="chaos-drawer hidden" id="chaos-drawer" aria-label="Chaos and Debug Lab">
+    <div class="drawer-header">
+      <div>
+        <span class="drawer-eyebrow">DEMO MODE</span>
+        <h2>Chaos / Debug Lab</h2>
+      </div>
+      <button type="button" class="icon-close" id="btn-close-chaos" aria-label="Close Chaos Lab">&times;</button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- Experiment 1: Concurrent Race Simulator -->
+      <section class="chaos-card">
+        <h3>1. Concurrent Race Simulator</h3>
+        <p>Fires simultaneous HTTP requests at the exact same millisecond to prove double-booking prevention live.</p>
+        <div class="chaos-form-grid">
+          <label>
+            <span>Target Seat</span>
+            <select id="chaos-seat-select"></select>
+          </label>
+          <label>
+            <span>Parallel Requests</span>
+            <select id="chaos-concurrency">
+              <option value="2">2 Requests (Double-Click)</option>
+              <option value="5">5 Requests (Flash Sale)</option>
+            </select>
+          </label>
+        </div>
+        <button type="button" class="btn btn-primary btn-block btn-sm" id="btn-fire-race">
+          Fire Concurrent Race
+        </button>
+        <div class="race-results" id="chaos-race-results">
+          <span class="empty-hint">Results will appear here with HTTP status &amp; latency.</span>
+        </div>
+      </section>
+
+      <!-- Experiment 2: Delayed Webhook Simulator -->
+      <section class="chaos-card">
+        <h3>2. Delayed Webhook Rescue</h3>
+        <p>Simulate a UPI/card payment webhook landing after the Redis hold expires — watch <code>NEEDS_RECONCILIATION</code> trigger.</p>
+        <div class="chaos-step-list">
+          <button type="button" class="btn btn-secondary btn-block btn-sm" id="btn-chaos-expire">
+            Step A: Force-Expire Active Hold
+          </button>
+          <button type="button" class="btn btn-secondary btn-block btn-sm" id="btn-chaos-steal">
+            Step B: Book Released Seat as User #999
+          </button>
+          <button type="button" class="btn btn-mint btn-block btn-sm" id="btn-chaos-late-webhook">
+            Step C: Send Late payment.succeeded
+          </button>
+        </div>
+        <div class="race-results" id="chaos-webhook-log">
+          <span class="empty-hint">Hold a seat first (or open any event) to run Steps A → C.</span>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Live Architecture Telemetry Dock -->
+  <section class="telemetry-dock hidden" id="telemetry-dock" aria-label="Live Architecture Telemetry">
+    <div class="telemetry-bar">
+      <div class="telemetry-title">
+        <span class="live-dot"></span>
+        <strong>Live Architecture Telemetry</strong>
+      </div>
+      <div class="telemetry-pills">
+        <span class="tele-pill">Lock: <strong id="tele-lock-mode">PESSIMISTIC (FOR UPDATE)</strong></span>
+        <span class="tele-pill">Cache: <strong id="tele-redis-status">CHECKING</strong></span>
+        <span class="tele-pill">Redis TTL: <strong id="tele-ttl-clock">—</strong></span>
+        <span class="tele-pill">Idempotency: <strong id="tele-idem-status">IDLE</strong></span>
+        <span class="tele-pill">Rescue Queue: <strong id="tele-recon-count">0</strong></span>
+      </div>
+      <button type="button" class="icon-close" id="btn-close-telemetry" aria-label="Close telemetry panel">&times;</button>
+    </div>
+    <div class="telemetry-stream" id="telemetry-audit-log">
+      <div class="audit-row audit-head">
+        <span>ID</span><span>SEAT</span><span>TRANSITION</span><span>REASON</span><span>TIME</span>
+      </div>
+      <div id="audit-rows-body"></div>
+    </div>
+  </section>
+
+  <!-- Toast Container -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>SeatLock</strong> · Spring Boot 4.2 + PostgreSQL 18 + Redis TTL + Server-Sent Events
+      </div>
+      <div class="footer-palette-swatches" title="SeatLock ColorHunt Palette">
+        <span style="background:#9FA1FF"></span>
+        <span style="background:#B5BAFF"></span>
+        <span style="background:#AEE2FF"></span>
+        <span style="background:#D9F9DF"></span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
